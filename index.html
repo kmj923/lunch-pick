@@ -163,6 +163,23 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
 .list-toggle { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 12px 16px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
 .list-toggle .count { color: var(--muted); font-weight: 400; }
 .jump { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font-weight: 700; font-size: .88rem; padding: 10px 16px; box-shadow: 0 6px 18px -6px rgba(0,0,0,.45); }
+.mrow .mn { flex: 1; }
+.nbtn { flex: 0 0 auto; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; font-size: .74rem; padding: 2px 8px; white-space: nowrap; }
+.nbtn.has { color: var(--warn); border-color: var(--warn); }
+.npanel { background: var(--bg); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; font-size: .84rem; }
+.nrow { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
+.nstars { color: var(--warn); letter-spacing: 1px; }
+.ntext { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.ndate { color: var(--muted); font-size: .76rem; }
+.nform { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; border-top: 1px dotted var(--line); padding-top: 6px; }
+.nstarpick button { border: 0; background: transparent; color: var(--warn); font-size: 1.3rem; padding: 0 2px; line-height: 1; }
+.ninput { flex: 1 1 12em; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 5px 8px; font-size: .84rem; }
+.npriv { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: .8rem; cursor: pointer; }
+.btn-save.small { padding: 5px 12px; font-size: .82rem; }
+.icon-btn.small { padding: 1px 7px; font-size: .74rem; }
+.keybox { font-size: .8rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+.keybox .krow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.keybox code { color: var(--ink); overflow-wrap: anywhere; font-size: .78rem; }
 .note { font-size: .82rem; color: var(--muted); margin: 0; }
 .note.warn { color: var(--stamp); }
 
@@ -245,6 +262,14 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     </div>
     <p class="note" id="note"></p>
   </section>
+
+  <section class="keybox" aria-label="내 기록 키">
+    <div class="krow">내 기록 키 <code id="myKey"></code>
+      <button type="button" class="icon-btn small" id="btnCopyKey">복사</button>
+      <button type="button" class="icon-btn small" id="btnSetKey">다른 키 넣기</button>
+    </div>
+    <div>맛 기록의 "나만 보기"랑 내가 쓴 기록 지우기는 이 키로 알아봐요. 캐시를 지웠거나 다른 기기에서 쓸 땐 이 키를 넣으면 그대로 불러와요.</div>
+  </section>
 </div>
 
 <script>
@@ -309,9 +334,134 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   }
   fetch("data.json", { cache: "no-cache" })
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then((d) => { items = Array.isArray(d) ? d.filter((x) => x && x.id && x.name) : []; applyAte(); render(); loadAte(); })
+    .then((d) => { items = Array.isArray(d) ? d.filter((x) => x && x.id && x.name) : []; applyAte(); render(); loadAte(); loadNotes(); loadMine(); })
     .catch(() => { $("listArea").textContent = ""; note("목록을 불러오지 못했어요. 새로고침해봐요.", true); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && items.length) loadAte(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && items.length) { loadAte(); loadNotes(); } });
+
+  // ---- menu notes (맛 기록) ----
+  // Public notes: collection "notes", one doc each {p: place id, m: menu name, s: 1-5, c: one line, t: server time}.
+  // Private notes and the list of my public note ids live in one doc "mine/<my key>" as a JSON string "j".
+  // The key is random, kept in this browser, and shown on the page so it can be typed in elsewhere.
+  const DOC = "projects/lunch-pick-b58ad/databases/(default)/documents";
+  const rid = (n) => { const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"; const b = new Uint8Array(n); crypto.getRandomValues(b); return [...b].map((v) => a[v % 62]).join(""); };
+  const KEY_RE = /^[A-Za-z0-9]{32}$/;
+  let myKey = ls.get("lunch-key", null);
+  if (!KEY_RE.test(myKey || "")) { myKey = rid(32); ls.set("lunch-key", myKey); }
+  let notes = [];
+  let mine = { notes: [], own: [] };
+  let mineLoaded = false;
+  let openNote = null; // "<place id>|<menu name>"
+  let draft = { s: 0, c: "", priv: false };
+  const fv = (f, k) => f && f[k] ? (f[k].stringValue ?? f[k].integerValue ?? f[k].timestampValue) : undefined;
+  const validNote = (n) => n && typeof n.p === "string" && typeof n.m === "string" && n.s >= 1 && n.s <= 5;
+  async function loadNotes() {
+    try {
+      const out = []; let tok = "";
+      do {
+        const r = await fetch(FS + "/notes?pageSize=300&key=" + FS_KEY + (tok ? "&pageToken=" + encodeURIComponent(tok) : ""), { cache: "no-store" });
+        if (!r.ok) throw new Error(r.status);
+        const j = await r.json();
+        (j.documents || []).forEach((d) => {
+          const f = d.fields || {};
+          const n = { id: d.name.split("/").pop(), p: fv(f, "p"), m: fv(f, "m"), s: Number(fv(f, "s")), c: fv(f, "c") || "", t: Date.parse(fv(f, "t")) || 0 };
+          if (validNote(n)) out.push(n);
+        });
+        tok = j.nextPageToken || "";
+      } while (tok);
+      notes = out; renderNotesViews();
+    } catch (e) { /* notes are optional; the rest of the page works without them */ }
+  }
+  async function loadMine() {
+    try {
+      const r = await fetch(FS + "/mine/" + myKey + "?key=" + FS_KEY, { cache: "no-store" });
+      let j = {};
+      if (r.status !== 404) { if (!r.ok) throw new Error(r.status); j = JSON.parse(fv((await r.json()).fields, "j") || "{}"); }
+      mine = {
+        notes: Array.isArray(j.notes) ? j.notes.filter(validNote).map((n) => ({ id: String(n.id), p: n.p, m: n.m, s: Number(n.s), c: String(n.c || ""), t: Number(n.t) || 0 })) : [],
+        own: Array.isArray(j.own) ? j.own.filter((x) => typeof x === "string") : [],
+      };
+      mineLoaded = true; renderNotesViews();
+    } catch (e) { mineLoaded = false; }
+  }
+  async function commit(writes) {
+    const r = await fetch(FS + ":commit?key=" + FS_KEY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ writes }) });
+    if (!r.ok) throw new Error(r.status);
+  }
+  const tNow = [{ fieldPath: "t", setToServerValue: "REQUEST_TIME" }];
+  async function saveMine() {
+    if (!mineLoaded) await loadMine();
+    if (!mineLoaded) throw new Error("mine not loaded"); // never overwrite what we could not read
+    await commit([{ update: { name: DOC + "/mine/" + myKey, fields: { j: { stringValue: JSON.stringify(mine) } } }, updateTransforms: tNow }]);
+  }
+  async function addNote(p, m, sc, c, priv) {
+    if (priv) {
+      if (!mineLoaded) await loadMine();
+      mine.notes.push({ id: rid(12), p, m, s: sc, c, t: Date.now() });
+      try { await saveMine(); } catch (e) { mine.notes.pop(); throw e; }
+      return;
+    }
+    const id = rid(20);
+    await commit([{ update: { name: DOC + "/notes/" + id, fields: { p: { stringValue: p }, m: { stringValue: m }, s: { integerValue: String(sc) }, c: { stringValue: c } } }, updateTransforms: tNow, currentDocument: { exists: false } }]);
+    notes.push({ id, p, m, s: sc, c, t: Date.now() });
+    mine.own.push(id); saveMine().catch(() => {});
+  }
+  async function delNote(n) {
+    if (n.priv) { const keep = mine.notes; mine.notes = keep.filter((x) => x.id !== n.id); try { await saveMine(); } catch (e) { mine.notes = keep; throw e; } return; }
+    const r = await fetch(FS + "/notes/" + n.id + "?key=" + FS_KEY, { method: "DELETE" });
+    if (!r.ok) throw new Error(r.status);
+    notes = notes.filter((x) => x.id !== n.id); mine.own = mine.own.filter((x) => x !== n.id); saveMine().catch(() => {});
+  }
+  const notesFor = (p, m) => notes.filter((n) => n.p === p && n.m === m).concat(mine.notes.filter((n) => n.p === p && n.m === m).map((n) => ({ ...n, priv: true })));
+  const renderNotesViews = () => { if (items.length) { renderDetail(); renderList(); } };
+  const shortDate = (t) => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); };
+  function notePanel(pid, name) {
+    const d = el("div", "npanel");
+    const ns = notesFor(pid, name).sort((a, b) => b.t - a.t);
+    ns.forEach((n) => {
+      const row = el("div", "nrow");
+      row.appendChild(el("span", "nstars", "★".repeat(n.s) + "☆".repeat(5 - n.s)));
+      row.appendChild(el("span", "ntext", n.c));
+      if (n.priv) row.appendChild(el("span", "tag", "나만"));
+      if (n.t) row.appendChild(el("span", "ndate", shortDate(n.t)));
+      if (n.priv || mine.own.includes(n.id)) row.appendChild(btn("지우기", "icon-btn small danger", async () => {
+        try { await delNote(n); note("기록을 지웠어요."); } catch (e) { note("지우지 못했어요. 다시 해봐요.", true); }
+        renderNotesViews();
+      }));
+      d.appendChild(row);
+    });
+    if (!ns.length) d.appendChild(el("div", "src", "아직 기록이 없어요. 첫 기록을 남겨봐요."));
+    const f = el("div", "nform");
+    const pick = el("div", "nstarpick"); pick.setAttribute("role", "group"); pick.setAttribute("aria-label", "별점");
+    const stars = [];
+    const paint = () => stars.forEach((b, i) => { b.textContent = i < draft.s ? "★" : "☆"; b.setAttribute("aria-pressed", String(i < draft.s)); });
+    for (let i = 1; i <= 5; i++) { const b = btn("☆", "", () => { draft.s = i; paint(); }); b.setAttribute("aria-label", i + "점"); stars.push(b); pick.appendChild(b); }
+    paint(); f.appendChild(pick);
+    const inp = el("input", "ninput"); inp.type = "text"; inp.maxLength = 100; inp.placeholder = "한 줄 기록 (100자까지)"; inp.value = draft.c;
+    inp.setAttribute("aria-label", name + " 한 줄 기록");
+    inp.oninput = () => { draft.c = inp.value; };
+    f.appendChild(inp);
+    const pv = el("label", "npriv"); const cb = el("input"); cb.type = "checkbox"; cb.checked = draft.priv; cb.onchange = () => { draft.priv = cb.checked; };
+    pv.append(cb, "나만 보기"); f.appendChild(pv);
+    const sv = btn("저장", "btn-save small", async () => {
+      if (!draft.s) { note("별점을 먼저 골라줘요.", true); return; }
+      sv.disabled = true;
+      try { await addNote(pid, name, draft.s, draft.c.trim().slice(0, 100), draft.priv); note(draft.priv ? "나만 보기로 저장했어요." : "기록을 남겼어요. 팀 전체에 보여요."); draft = { s: 0, c: "", priv: false }; }
+      catch (e) { note("저장하지 못했어요. 다시 해봐요.", true); }
+      renderNotesViews();
+    });
+    f.appendChild(sv);
+    d.appendChild(f);
+    return d;
+  }
+  $("myKey").textContent = myKey;
+  $("btnCopyKey").onclick = async () => { try { await navigator.clipboard.writeText(myKey); note("키를 복사했어요. 메모장 같은 데 저장해둬요."); } catch (e) { note("복사가 안 돼요. 키를 직접 옮겨 적어줘요.", true); } };
+  $("btnSetKey").onclick = () => {
+    const v = (prompt("전에 쓰던 내 기록 키를 넣어줘요 (32자)") || "").trim();
+    if (!v) return;
+    if (!KEY_RE.test(v)) { note("키는 영문, 숫자 32자예요.", true); return; }
+    myKey = v; ls.set("lunch-key", v); $("myKey").textContent = v; mineLoaded = false; mine = { notes: [], own: [] };
+    loadMine().then(() => note(mineLoaded ? "그 키의 기록을 불러왔어요." : "기록을 못 불러왔어요. 잠시 후 다시 해봐요.", !mineLoaded));
+  };
 
   // ---- helpers ----
   const budget = () => Math.max(0, Number($("optBudget").value) || 0);
@@ -350,7 +500,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-  function menuRows(x, max, plain) {
+  function menuRows(x, max, plain, pid) {
     const box = document.createDocumentFragment();
     const ms = menusOf(x).slice().sort((a, b) => (a.p || 1e9) - (b.p || 1e9));
     ms.slice(0, max || ms.length).forEach((m) => {
@@ -368,7 +518,17 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
       const p = el("span", "p", typeof m.p === "number" ? won(m.p) : "가격 모름");
       if (!plain && typeof m.p === "number" && m.p > budget()) { r.classList.add("over"); p.dataset.over = "+" + won(m.p - budget()); }
       r.appendChild(p);
+      if (pid) {
+        const key = pid + "|" + m.n, ns = notesFor(pid, m.n);
+        const avg = ns.length ? (ns.reduce((a, n) => a + n.s, 0) / ns.length).toFixed(1) : "";
+        const nb = btn(ns.length ? "★" + avg + " · " + ns.length : "☆ 기록", "nbtn" + (ns.length ? " has" : ""), () => {
+          openNote = openNote === key ? null : key; draft = { s: 0, c: "", priv: false }; renderNotesViews();
+        });
+        nb.setAttribute("aria-expanded", String(openNote === key)); nb.setAttribute("aria-label", m.n + " 맛 기록");
+        r.appendChild(nb);
+      }
       box.appendChild(r);
+      if (pid && openNote === pid + "|" + m.n) box.appendChild(notePanel(pid, m.n));
     });
     return box;
   }
@@ -477,10 +637,10 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   function detailEl(x) {
       const d = el("div", "detail");
       const boards = Array.isArray(x.photos) ? x.photos.filter((p) => /^[0-9a-f]{32}\.(webp|png|jpe?g|gif)(\?v=[0-9a-f]+)?$/.test(p)) : [];
-      const box = el("div", "ticket-menus"); box.appendChild(menuRows({ menus: mainOf(x) })); d.appendChild(box);
+      const box = el("div", "ticket-menus"); box.appendChild(menuRows({ menus: mainOf(x) }, 0, false, x.id)); d.appendChild(box);
       if (extraOf(x).length) {
         d.appendChild(el("div", "msub", "여럿이 · 사이드 (식대 계산에서 빠져요)"));
-        const ex = el("div", "ticket-menus"); ex.appendChild(menuRows({ menus: extraOf(x) }, 0, true)); d.appendChild(ex);
+        const ex = el("div", "ticket-menus"); ex.appendChild(menuRows({ menus: extraOf(x) }, 0, true, x.id)); d.appendChild(ex);
       }
       if (!menusOf(x).length) d.appendChild(el("div", "src", "메뉴 정보가 아직 없어요."));
       if (x.rec || x.tip) {

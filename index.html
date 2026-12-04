@@ -166,6 +166,8 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
 .mrow .mn { flex: 1; }
 .nbtn { flex: 0 0 auto; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; font-size: .74rem; padding: 2px 8px; white-space: nowrap; }
 .nbtn.has { color: var(--warn); border-color: var(--warn); }
+.rstar { color: var(--warn); font-weight: 600; margin-right: 6px; white-space: nowrap; }
+.detail-head .rstar { font-size: .84rem; margin-left: 8px; }
 .npanel { background: var(--bg); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; font-size: .84rem; }
 .nrow { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
 .nstars { color: var(--warn); letter-spacing: 1px; }
@@ -413,6 +415,19 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     notes = notes.filter((x) => x.id !== n.id); mine.own = mine.own.filter((x) => x !== n.id); saveMine().catch(() => {});
   }
   const notesFor = (p, m) => notes.filter((n) => n.p === p && n.m === m).concat(mine.notes.filter((n) => n.p === p && n.m === m).map((n) => ({ ...n, priv: true })));
+  // Place-level summary of all menu notes (mine included): "★4.3 · 5", plus the best menu for the detail.
+  function placeStars(id) {
+    const all = notes.filter((n) => n.p === id).concat(mine.notes.filter((n) => n.p === id));
+    if (!all.length) return null;
+    const by = {};
+    all.forEach((n) => { (by[n.m] = by[n.m] || []).push(n.s); });
+    let best = null;
+    Object.keys(by).forEach((m) => {
+      const a = by[m].reduce((x, y) => x + y, 0) / by[m].length;
+      if (!best || a > best.a || (a === best.a && by[m].length > best.n)) best = { m, a, n: by[m].length };
+    });
+    return { avg: all.reduce((x, n) => x + n.s, 0) / all.length, n: all.length, best, kinds: Object.keys(by).length };
+  }
   const renderNotesViews = () => { if (items.length) { renderDetail(); renderList(); } };
   const shortDate = (t) => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); };
   function notePanel(pid, name) {
@@ -624,7 +639,9 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     const x = current || (rolling ? lastPick : null);
     box.hidden = !x; box.classList.toggle("dim", rolling);
     if (!x) return;
-    box.appendChild(el("div", "detail-head", "메뉴 전체"));
+    const head = el("div", "detail-head", "메뉴 전체"), st = placeStars(x.id);
+    if (st) head.appendChild(el("span", "rstar", "★" + st.avg.toFixed(1) + " · 기록 " + st.n + (st.kinds > 1 ? " · 최고 " + st.best.m + " ★" + st.best.a.toFixed(1) : "")));
+    box.appendChild(head);
     box.appendChild(detailEl(x));
   }
 
@@ -660,6 +677,8 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     else { pr.appendChild(el("b", "bad", won(mp) + "~")); pr.appendChild(document.createTextNode("식대 초과")); }
     row.appendChild(pr);
     const m = el("div", "r-meta");
+    const st = placeStars(x.id);
+    if (st) m.appendChild(el("span", "rstar", "★" + st.avg.toFixed(1) + " · " + st.n));
     if (x.cat) m.appendChild(el("span", "tag", x.cat));
     if (x.far) m.appendChild(el("span", "tag far", "멀어요"));
     if (x.noPick) m.appendChild(el("span", "tag far", "뽑기 제외"));

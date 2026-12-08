@@ -283,7 +283,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   let items = [];
   let mode = "lunch";           // lunch | cafe
   let activeCat = "전체";
-  let activeTag = "전체";
+  let activeTags = []; // multi-select, OR: a place matches if it has any of them; empty = all
   let current = null;
   let openId = null;
   let rolling = false;
@@ -531,7 +531,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   const minPrice = (x) => { const p = priced(x); return p.length ? Math.min(...p.map((m) => m.p)) : null; };
   const inMode = (x) => mode === "cafe" ? x.cat === "카페" : !["카페", ...NO_PICK].includes(x.cat);
   const inCat = (x) => activeCat === "전체" || x.cat === activeCat;
-  const inTag = (x) => activeTag === "전체" || tagsOf(x).includes(activeTag);
+  const inTag = (x) => !activeTags.length || tagsOf(x).some((t) => activeTags.includes(t));
   // Calendar days, not hours: with "3일", a Monday visit is back in the pool on Thursday.
   const isRecent = (x) => $("optRecent").checked && x.lastAte && daysAgo(x.lastAte) < Number($("optDays").value);
   const budgetOk = (x) => !$("optBudgetOnly").checked || !priced(x).length || okMenus(x).length > 0;
@@ -601,17 +601,17 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     cats().forEach((c) => {
       const b = el("button", "chip", c); b.type = "button";
       b.setAttribute("aria-pressed", String(c === activeCat));
-      b.onclick = () => { activeCat = c; activeTag = "전체"; render(); };
+      b.onclick = () => { activeCat = c; activeTags = []; render(); };
       chips.appendChild(b);
     });
     chips.hidden = cats().length <= 2;
     const tl = tagList();
-    if (!tl.includes(activeTag)) activeTag = "전체";
+    activeTags = activeTags.filter((t) => tl.includes(t));
     const tc = $("tagChips"); tc.textContent = ""; tc.hidden = tl.length <= 1;
     tl.forEach((t) => {
       const b = el("button", "chip" + (t === "전체" ? " all" : ""), t === "전체" ? "태그 전체" : t); b.type = "button";
-      b.setAttribute("aria-pressed", String(t === activeTag));
-      b.onclick = () => { activeTag = t; render(); };
+      b.setAttribute("aria-pressed", String(t === "전체" ? !activeTags.length : activeTags.includes(t)));
+      b.onclick = () => { activeTags = t === "전체" ? [] : activeTags.includes(t) ? activeTags.filter((y) => y !== t) : activeTags.concat(t); render(); };
       tc.appendChild(b);
     });
 
@@ -824,7 +824,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     try { await markAte(x); }
     catch (e) { $("stamp").hidden = true; $("btnGo").hidden = false; note("기록하지 못했어요. 다시 눌러봐요.", true); }
   };
-  const setMode = (m) => { if (mode === m) return; mode = m; activeCat = "전체"; activeTag = "전체"; resetPick(); render(); };
+  const setMode = (m) => { if (mode === m) return; mode = m; activeCat = "전체"; activeTags = []; resetPick(); render(); };
   $("modeLunch").onclick = () => setMode("lunch");
   $("modeCafe").onclick = () => setMode("cafe");
   ["optRecent", "optDays", "optBudgetOnly", "optFar"].forEach((id) => { $(id).onchange = render; });

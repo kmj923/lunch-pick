@@ -672,7 +672,10 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     row.appendChild(el("div", "r-name", x.name));
     const pr = el("div", "r-price");
     const ok = okMenus(x).length, mp = minPrice(x);
-    if (mp === null) pr.appendChild(el("b", "none", typeof x.priceText === "string" && x.priceText ? x.priceText : "가격 정보 없음"));
+    // Places with only shared/side items (e.g. a wine bar) still show a price: the cheapest side, labelled as such.
+    const sp = extraOf(x).filter((m) => typeof m.p === "number" && m.p > 0).map((m) => m.p);
+    if (mp === null && sp.length) { pr.appendChild(el("b", "", won(Math.min(...sp)) + "~")); pr.appendChild(document.createTextNode("사이드만")); }
+    else if (mp === null) pr.appendChild(el("b", "none", typeof x.priceText === "string" && x.priceText ? x.priceText : "가격 정보 없음"));
     else if (ok) { pr.appendChild(el("b", "", won(mp) + "~")); pr.appendChild(document.createTextNode("식대 안 " + ok + "개")); }
     else { pr.appendChild(el("b", "bad", won(mp) + "~")); pr.appendChild(document.createTextNode("식대 초과")); }
     row.appendChild(pr);

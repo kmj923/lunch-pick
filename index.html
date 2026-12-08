@@ -571,7 +571,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
       }
       mn.appendChild(document.createTextNode(m.n));
       r.appendChild(mn);
-      const p = el("span", "p", typeof m.p === "number" ? won(m.p) : "가격 모름");
+      const p = el("span", "p", typeof m.p === "number" ? won(m.p) : "정보 없음");
       if (!plain && typeof m.p === "number" && m.p > budget()) { r.classList.add("over"); p.dataset.over = "+" + won(m.p - budget()); }
       r.appendChild(p);
       if (pid) {
@@ -672,7 +672,7 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
     row.appendChild(el("div", "r-name", x.name));
     const pr = el("div", "r-price");
     const ok = okMenus(x).length, mp = minPrice(x);
-    if (mp === null) pr.appendChild(el("b", "none", "가격 모름"));
+    if (mp === null) pr.appendChild(el("b", "none", typeof x.priceText === "string" && x.priceText ? x.priceText : "가격 정보 없음"));
     else if (ok) { pr.appendChild(el("b", "", won(mp) + "~")); pr.appendChild(document.createTextNode("식대 안 " + ok + "개")); }
     else { pr.appendChild(el("b", "bad", won(mp) + "~")); pr.appendChild(document.createTextNode("식대 초과")); }
     row.appendChild(pr);

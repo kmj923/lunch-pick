@@ -552,7 +552,9 @@ form.edit textarea { min-height: 6.5em; resize: vertical; }
   const mapUrl = (x) => {
     const id = (String(x.priceSrc || "").match(/place\.naver\.com\/place\/(\d+)/) || [])[1];
     if (id) return IS_MOBILE ? "https://m.place.naver.com/place/" + id + "/home" : "https://map.naver.com/p/entry/place/" + id;
-    return IS_MOBILE ? "https://m.map.naver.com/search?query=" + encodeURIComponent(x.name) : "https://map.naver.com/p/search/" + encodeURIComponent(x.name);
+    // mapQ: search words for places Naver lists under another name. "(카페)" is our own label, not part of the name.
+    const q = encodeURIComponent(x.mapQ || x.name.replace(/ \(카페\)$/, ""));
+    return IS_MOBILE ? "https://m.map.naver.com/search?query=" + q : "https://map.naver.com/p/search/" + q;
   };
   const safeUrl = (u) => typeof u === "string" && /^https:\/\//.test(u) ? u : "";
   function startOfDay(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
